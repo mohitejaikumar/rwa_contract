@@ -29,4 +29,6 @@ pub enum RwaError {
     IsNotCurrentlyTransferring,
     #[msg("Unauthorized custody action")]
     UnauthorizedCustodyOfficer,
+    #[msg("Invalid metadata size calculation")]
+    InvalidMetadataSize,
 }
