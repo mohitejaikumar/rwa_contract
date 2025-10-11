@@ -33,6 +33,14 @@ pub mod rwa_contract {
         Ok(())
     }
 
+    pub fn initialize_tokenize_request(
+        ctx: Context<InitializeTokenizeRequest>,
+        args: InitializeTokenizeRequestArgs,
+    ) -> Result<()> {
+        ctx.accounts.initialize(&ctx.bumps, &args)?;
+        Ok(())
+    }
+
     pub fn verify_asset(ctx: Context<VerifyAsset>) -> Result<()> {
         ctx.accounts.verify_asset()?;
         Ok(())
@@ -50,14 +58,6 @@ pub mod rwa_contract {
 
     pub fn transfer_hook(ctx: Context<TransferHook>, amount: u64) -> Result<()> {
         ctx.accounts.transfer_hook(amount)?;
-        Ok(())
-    }
-
-    pub fn initialize_tokenize_request(
-        ctx: Context<InitializeTokenizeRequest>,
-        args: InitializeTokenizeRequestArgs,
-    ) -> Result<()> {
-        ctx.accounts.initialize(&ctx.bumps, &args)?;
         Ok(())
     }
 

@@ -34,23 +34,9 @@ impl<'info> InitializeExtraAccountMetaList<'info> {
         bump: &InitializeExtraAccountMetaListBumps,
         program_id: &Pubkey,
     ) -> Result<()> {
-        let token_program = &self.token_program.key();
-        let associate_token_program = &self.associated_token_program.key();
+        let token_program_key = &self.token_program.key();
+        let associate_token_program_key = &self.associated_token_program.key();
         let account_metas = vec![
-            ExtraAccountMeta::new_with_pubkey(
-                &spl_tlv_account_resolution::solana_pubkey::Pubkey::new_from_array(
-                    token_program.to_bytes(),
-                ),
-                false,
-                false,
-            ),
-            ExtraAccountMeta::new_with_pubkey(
-                &spl_tlv_account_resolution::solana_pubkey::Pubkey::new_from_array(
-                    associate_token_program.to_bytes(),
-                ),
-                false,
-                false,
-            ),
             ExtraAccountMeta::new_with_seeds(
                 &[Seed::Literal {
                     bytes: "rwa_config".as_bytes().to_vec(),
@@ -65,6 +51,16 @@ impl<'info> InitializeExtraAccountMetaList<'info> {
                     },
                     Seed::AccountKey { index: 3 },
                 ],
+                false,
+                false,
+            ),
+            ExtraAccountMeta::new_with_pubkey(
+                token_program_key,
+                false,
+                false,
+            ),
+            ExtraAccountMeta::new_with_pubkey(
+                associate_token_program_key,
                 false,
                 false,
             ),

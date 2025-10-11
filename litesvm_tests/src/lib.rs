@@ -3,6 +3,7 @@ use borsh::BorshSerialize;
 use litesvm::LiteSVM;
 use solana_sdk::message::AccountMeta;
 use solana_sdk::message::Instruction;
+use solana_sdk::native_token::LAMPORTS_PER_SOL;
 use solana_sdk::pubkey;
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Keypair;
@@ -899,7 +900,7 @@ fn test_rwa_contract_full_flow() {
     
     // Test 2: Verify User KYC
     let user = Keypair::new();
-    ctx.svm.airdrop(&user.pubkey(), 100_000_000_000)
+    ctx.svm.airdrop(&user.pubkey(), 5* LAMPORTS_PER_SOL)
         .expect("Failed to airdrop to user");
     let _user_profile_pda = test_verify_user_kyc(&mut ctx, &user)
         .expect("Verify User KYC failed");

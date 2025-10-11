@@ -10,7 +10,7 @@ use anchor_spl::token_2022::spl_token_2022::extension::BaseStateWithExtensionsMu
 use anchor_spl::token_2022::spl_token_2022::extension::PodStateWithExtensionsMut;
 use anchor_spl::token_2022::spl_token_2022::pod::PodAccount;
 use anchor_spl::token_2022::Token2022;
-use anchor_spl::token_interface::{Mint, TokenAccount};
+use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
 #[derive(Accounts)]
 pub struct TransferHook<'info> {
@@ -27,13 +27,11 @@ pub struct TransferHook<'info> {
     /// CHECK: This is the owner of the token account
     pub owner: UncheckedAccount<'info>,
     #[account(
-        seeds = [b"extr-account-metas", mint.key().as_ref()],
+        seeds = [b"extra-account-metas", mint.key().as_ref()],
         bump
     )]
     /// CHECK: This is extra account meta list 
     pub extra_account_meta_list: UncheckedAccount<'info>,
-    pub token_program: Program<'info, Token2022>,
-    pub associated_token_program: Program<'info, AssociatedToken>,
     #[account(
         seeds = [b"rwa_config".as_ref()],
         bump
@@ -44,6 +42,8 @@ pub struct TransferHook<'info> {
         bump
     )]
     pub sender_user_profile: Account<'info, UserProfile>,
+    pub token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
 }
 
 impl<'info> TransferHook<'info> {
@@ -80,6 +80,8 @@ impl<'info> TransferHook<'info> {
 
         Ok(())
     }
+
+    // this check is to assert that this transfer hook only should be invoked by token2022 program on token transfer 
     fn assert_is_transferring(&self) -> Result<()> {
         let source_token_info = self.source_token.to_account_info();
         let mut account_data_ref: RefMut<&mut [u8]> = source_token_info.try_borrow_mut_data()?;

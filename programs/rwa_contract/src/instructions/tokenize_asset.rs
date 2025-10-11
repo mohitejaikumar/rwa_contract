@@ -1,12 +1,10 @@
 use anchor_lang::prelude::*;
-use anchor_lang::system_program::{create_account, CreateAccount};
-use anchor_spl::token_interface::{
-    token_metadata_initialize, Token2022, TokenMetadataInitialize,
+use anchor_lang::solana_program::rent::{
+    DEFAULT_EXEMPTION_THRESHOLD, DEFAULT_LAMPORTS_PER_BYTE_YEAR,
 };
-use anchor_spl::token_2022::spl_token_2022::{
-    extension::{ExtensionType, metadata_pointer::instruction::initialize as init_metadata_pointer},
-    instruction::initialize_mint2,
-    state::Mint as MintState,
+use anchor_lang::system_program::{transfer, Transfer};
+use anchor_spl::token_interface::{
+    token_metadata_initialize, Mint, Token2022, TokenMetadataInitialize,
 };
 use spl_token_metadata_interface::state::TokenMetadata;
 use spl_type_length_value::variable_len_pack::VariableLenPack;
@@ -31,9 +29,17 @@ pub struct TokenizeAsset<'info> {
         bump
     )]
     pub asset_record: Account<'info, AssetRecord>,
-    /// CHECK: Manually created and initialized with proper space allocation
-    #[account(mut)]
-    pub asset_mint: Signer<'info>,
+    #[account(
+        init,
+        payer = creator,
+        mint::decimals = args.decimals,
+        mint::authority = rwa_config,
+        extensions::metadata_pointer::authority = rwa_config,
+        extensions::metadata_pointer::metadata_address = asset_mint,
+        extensions::transfer_hook::authority = rwa_config,
+        extensions::transfer_hook::program_id = crate::ID
+    )]
+    pub asset_mint: InterfaceAccount<'info, Mint>,
     #[account(
         seeds = [b"rwa_config".as_ref()],
         bump
@@ -41,7 +47,6 @@ pub struct TokenizeAsset<'info> {
     pub rwa_config: Account<'info, RwaConfig>,
     pub token_program: Program<'info, Token2022>,
     pub system_program: Program<'info, System>,
-    pub rent: Sysvar<'info, Rent>,
 }
 
 impl<'info> TokenizeAsset<'info> {
@@ -69,102 +74,57 @@ impl<'info> TokenizeAsset<'info> {
         }
         msg!("Compliance checks passed");
 
-        // Step 1: Calculate the space needed for metadata first
-        msg!("Calculating total mint space needed");
+        // Define token metadata
         let token_metadata = TokenMetadata {
             name: args.name.clone(),
             symbol: args.symbol.clone(),
             uri: args.metadata_uri.clone(),
             ..Default::default()
         };
-        
-        let metadata_len = token_metadata
-            .get_packed_len()
+
+        // Add 4 extra bytes for size of MetadataExtension (2 bytes for type, 2 bytes for length)
+        let data_len = 4 + token_metadata.get_packed_len()
             .map_err(|_| RwaError::InvalidMetadataSize)?;
-        msg!("Metadata packed length: {}", metadata_len);
+
+        // Calculate lamports required for the additional metadata
+        let lamports =
+            data_len as u64 * DEFAULT_LAMPORTS_PER_BYTE_YEAR * DEFAULT_EXEMPTION_THRESHOLD as u64;
+
+        msg!("Transferring additional lamports for metadata: {}", lamports);
         
-        // Calculate total space: base mint + metadata pointer extension + metadata TLV
-        let metadata_tlv_len = 4 + metadata_len; // TLV overhead (4 bytes) + data
-        let extension_types = vec![ExtensionType::MetadataPointer];
-        let base_space = ExtensionType::try_calculate_account_len::<MintState>(&extension_types)
-            .map_err(|_| RwaError::InvalidMetadataSize)?;
-        let total_space = base_space + metadata_tlv_len;
-        
-        msg!("Space calculation: base={}, metadata_tlv={}, total={}", base_space, metadata_tlv_len, total_space);
-        
-        // Step 2: Create the mint account with the full space
-        let rent = Rent::get()?;
-        let lamports = rent.minimum_balance(total_space);
-        msg!("Creating mint account with {} bytes and {} lamports", total_space, lamports);
-        
-        create_account(
+        // Transfer additional lamports to mint account for metadata
+        transfer(
             CpiContext::new(
                 self.system_program.to_account_info(),
-                CreateAccount {
+                Transfer {
                     from: self.creator.to_account_info(),
                     to: self.asset_mint.to_account_info(),
                 },
             ),
             lamports,
-            total_space as u64,
-            &self.token_program.key(),
         )?;
-        msg!("Mint account created successfully");
-        
-        // Step 3: Initialize the mint FIRST (before any extensions)
-        msg!("Initializing mint with decimals={}", args.decimals);
-        let init_mint_ix = initialize_mint2(
-            &self.token_program.key(),
-            &self.asset_mint.key(),
-            &self.creator.key(),
-            None,
-            args.decimals,
-        )?;
-        
-        anchor_lang::solana_program::program::invoke(
-            &init_mint_ix,
-            &[
-                self.asset_mint.to_account_info(),
-                self.token_program.to_account_info(),
-            ],
-        )?;
-        msg!("Mint initialized successfully");
-        
-        // Step 4: Initialize metadata pointer extension AFTER mint
-        msg!("Initializing metadata pointer extension");
-        let init_metadata_pointer_ix = init_metadata_pointer(
-            &self.token_program.key(),
-            &self.asset_mint.key(),
-            Some(self.creator.key()),
-            Some(self.asset_mint.key()),
-        )?;
-        
-        anchor_lang::solana_program::program::invoke(
-            &init_metadata_pointer_ix,
-            &[
-                self.asset_mint.to_account_info(),
-                self.token_program.to_account_info(),
-            ],
-        )?;
-        msg!("Metadata pointer initialized");
-        
-        // Step 5: Initialize token metadata (now there's enough space!)
+
         msg!("Initializing token metadata");
+        let seeds: &[&[u8]] = &[b"rwa_config", &[rwa_config.bump]];
+        let signer = &[&seeds[..]];
+        // Initialize token metadata
         token_metadata_initialize(
-            CpiContext::new(
+            CpiContext::new_with_signer(
                 self.token_program.to_account_info(),
                 TokenMetadataInitialize {
                     program_id: self.token_program.to_account_info(),
-                    metadata: self.asset_mint.to_account_info(),
-                    update_authority: self.creator.to_account_info(),
-                    mint_authority: self.creator.to_account_info(),
                     mint: self.asset_mint.to_account_info(),
-                }
+                    metadata: self.asset_mint.to_account_info(),
+                    mint_authority: self.rwa_config.to_account_info(),
+                    update_authority: self.rwa_config.to_account_info(),
+                },
+                signer,
             ),
             args.name.clone(),
             args.symbol.clone(),
             args.metadata_uri.clone(),
         )?;
+
         msg!("Token metadata initialized successfully");
 
         // Update asset record fields
